@@ -2,13 +2,21 @@ name: sheng macOS dual boot
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-26
 
 permissions:
   contents: write
 
 jobs:
   images:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -51,6 +59,13 @@ jobs:
           UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
         run: |
+          if [[ ! -d /Applications/Xcode_26.6.app/Contents/Developer ]]; then
+            for xc in /Applications/Xcode_26*.app/Contents/Developer; do
+              if [[ -d "$xc" ]]; then
+                export DEVELOPER_DIR="$xc"
+              fi
+            done
+          fi
           if ! bash build-macos.sh "$BUILD_WORKSPACE" >"$RUNNER_TEMP/sheng-build.log" 2>&1; then
             printf 'The build failed. The full log will be encrypted for download.\n' >&2
             exit 1
