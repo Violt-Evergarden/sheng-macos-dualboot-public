@@ -59,7 +59,9 @@ workflows:
           fi
           export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$(brew --prefix bison)/bin:$PATH"
           export DEVELOPER_DIR="$(xcode-select -p)"
-          BUILD_WORKSPACE="${TMPDIR%/}/sheng-${CM_BUILD_ID:-local}"
+          BUILD_WORKSPACE="$HOME/w"
+          rm -rf "$BUILD_WORKSPACE"
+          mkdir -p "$BUILD_WORKSPACE"
           LOG_FILE="${TMPDIR%/}/sheng-build.log"
           echo "Using DEVELOPER_DIR=$DEVELOPER_DIR"
           xcodebuild -version
@@ -89,7 +91,7 @@ workflows:
         script: |
           set -euo pipefail
           eval "$(/opt/homebrew/bin/brew shellenv)"
-          BUILD_WORKSPACE="${TMPDIR%/}/sheng-${CM_BUILD_ID:-local}"
+          BUILD_WORKSPACE="$HOME/w"
           df -h "$BUILD_WORKSPACE"
           target="$BUILD_WORKSPACE/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
           mkdir -p artifacts
