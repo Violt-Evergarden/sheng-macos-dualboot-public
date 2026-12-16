@@ -32,6 +32,12 @@ workflows:
         script: |
           set -euo pipefail
           eval "$(/opt/homebrew/bin/brew shellenv)"
+          for tap in $(brew tap || true); do
+            case "$tap" in
+              homebrew/core|homebrew/cask) ;;
+              *) brew untap "$tap" 2>/dev/null || true ;;
+            esac
+          done
           brew update
           brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja glslang shaderc \
             spirv-tools bison pkgconf rustup unifdef openssl@3 zstd age ipsw
