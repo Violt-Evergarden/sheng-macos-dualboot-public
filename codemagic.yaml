@@ -32,13 +32,15 @@ workflows:
         script: |
           set -euo pipefail
           eval "$(/opt/homebrew/bin/brew shellenv)"
+          brew update
           brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja glslang shaderc \
-            spirv-tools bison pkgconf rustup unifdef openssl@3 zstd age blacktop/tap/ipsw
+            spirv-tools bison pkgconf rustup unifdef openssl@3 zstd age ipsw
           if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
             brew install python@3.14
           fi
           export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          ipsw --version
       - name: Build boot image and dedicated root image
         script: |
           set -euo pipefail
