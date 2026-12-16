@@ -6,17 +6,19 @@ on:
       runner:
         description: macOS runner label
         type: choice
-        default: macos-15
+        default: macos-26-intel
         options:
-          - macos-15
+          - macos-26-intel
+          - macos-15-intel
           - macos-26
+          - macos-15
 
 permissions:
   contents: write
 
 jobs:
   images:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -50,6 +52,8 @@ jobs:
           {
             echo "$HOME/.cargo/bin"
             echo "$(brew --prefix bison)/bin"
+            echo "$(brew --prefix llvm)/bin"
+            echo "$(brew --prefix lld)/bin"
           } >> "$GITHUB_PATH"
       - name: Build boot image and dedicated root image
         id: build
