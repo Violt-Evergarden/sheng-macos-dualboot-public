@@ -1,0 +1,94 @@
+workflows:
+  sheng-macos-dualboot:
+    name: sheng macOS 27.3 dual boot
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - sheng_secrets
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        UNIXNU_IPSW_JOBS: "16"
+        ARTIFACT_RECIPIENT: "age1vc8ejls283099g7xse2qytsxxjuav3ullle8tr5jh9rv2znvpdwqfa8jrj"
+      xcode: latest
+    scripts:
+      - name: Verify environment and build secrets
+        script: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          xcode-select -p
+          xcodebuild -version
+          df -h /
+          if [[ ! ${UNIXNU_UNIQUE_CHIP_ID:-} =~ ^[0-9a-fA-F]{16}$ || \
+                ${UNIXNU_UNIQUE_CHIP_ID:-} == 0000000000000000 || \
+                -z ${UNIXNU_LAB_PASSWORD:-} || \
+                ! ${ARTIFACT_RECIPIENT:-} =~ ^age1[0-9a-z]+$ ]]; then
+            printf 'ERROR: Configure UNIXNU_UNIQUE_CHIP_ID and UNIXNU_LAB_PASSWORD in Codemagic group sheng_secrets.\n' >&2
+            exit 1
+          fi
+          echo "Secrets validated OK."
+      - name: Install UniXNU build tools
+        script: |
+          set -euo pipefail
+          eval "$(/opt/homebrew/bin/brew shellenv)"
+          brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja glslang shaderc \
+            spirv-tools bison pkgconf rustup unifdef openssl@3 zstd age blacktop/tap/ipsw
+          if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+            brew install python@3.14
+          fi
+          export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+      - name: Build boot image and dedicated root image
+        script: |
+          set -euo pipefail
+          eval "$(/opt/homebrew/bin/brew shellenv)"
+          if [[ -d "$(brew --prefix python@3.14 2>/dev/null || true)/libexec/bin" ]]; then
+            export PATH="$(brew --prefix python@3.14)/libexec/bin:$PATH"
+          fi
+          export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$(brew --prefix bison)/bin:$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          BUILD_WORKSPACE="${TMPDIR%/}/sheng-${CM_BUILD_ID:-local}"
+          LOG_FILE="${TMPDIR%/}/sheng-build.log"
+          echo "Using DEVELOPER_DIR=$DEVELOPER_DIR"
+          echo "Using python3: $(command -v python3) ($(python3 --version))"
+          echo "Using workspace: $BUILD_WORKSPACE"
+          (
+            while sleep 60; do
+              echo "[heartbeat $(date -u +%H:%M:%S)] building... free_disk=$(df -h / | tail -1 | awk '{print $4}')"
+            done
+          ) &
+          HB_PID=$!
+          trap 'kill "$HB_PID" 2>/dev/null || true' EXIT
+          if ! bash build-macos.sh "$BUILD_WORKSPACE" >"$LOG_FILE" 2>&1; then
+            kill "$HB_PID" 2>/dev/null || true
+            mkdir -p diagnostics
+            age -r "$ARTIFACT_RECIPIENT" -o diagnostics/sheng-build.log.age "$LOG_FILE"
+            printf 'The build failed. Encrypted diagnostic log saved to diagnostics/sheng-build.log.age\n' >&2
+            exit 1
+          fi
+          kill "$HB_PID" 2>/dev/null || true
+          echo "Build succeeded!"
+      - name: Encrypt device-specific files
+        script: |
+          set -euo pipefail
+          eval "$(/opt/homebrew/bin/brew shellenv)"
+          BUILD_WORKSPACE="${TMPDIR%/}/sheng-${CM_BUILD_ID:-local}"
+          df -h "$BUILD_WORKSPACE"
+          target="$BUILD_WORKSPACE/UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos"
+          mkdir -p artifacts
+          for file in "$target/boot/boot.img" "$target/package.manifest.json" "$target/runtime/data.dbr" \
+                      "$target/userdata/unixnu-root.json"; do
+            age -r "$ARTIFACT_RECIPIENT" -o "artifacts/${file##*/}.age" "$file"
+          done
+          zstd -T0 -3 -c "$target/userdata/unixnu-root.img" \
+            | age -r "$ARTIFACT_RECIPIENT" \
+            | split -b 512m -a 3 - artifacts/unixnu-root.img.zst.age.part-
+          cd artifacts
+          shasum -a 256 *.age *.age.part-* > SHA256SUMS
+          ls -lh
+    artifacts:
+      - artifacts/*.age
+      - artifacts/*.age.part-*
+      - artifacts/SHA256SUMS
+      - diagnostics/sheng-build.log.age
