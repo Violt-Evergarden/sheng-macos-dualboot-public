@@ -8,6 +8,7 @@ workflows:
         - sheng_secrets
       vars:
         HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         UNIXNU_IPSW_JOBS: "16"
         ARTIFACT_RECIPIENT: "age1vc8ejls283099g7xse2qytsxxjuav3ullle8tr5jh9rv2znvpdwqfa8jrj"
       xcode: 26.6
@@ -46,10 +47,12 @@ workflows:
           fi
           export PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
           rustup toolchain install 1.98.0 --profile minimal --component rust-src
-          ipsw --version
+          command -v ipsw
+          ipsw version
       - name: Build boot image and dedicated root image
         script: |
           set -euo pipefail
+          unset CC CXX LD SDKROOT || true
           eval "$(/opt/homebrew/bin/brew shellenv)"
           if [[ -d "$(brew --prefix python@3.14 2>/dev/null || true)/libexec/bin" ]]; then
             export PATH="$(brew --prefix python@3.14)/libexec/bin:$PATH"
@@ -59,12 +62,15 @@ workflows:
           BUILD_WORKSPACE="${TMPDIR%/}/sheng-${CM_BUILD_ID:-local}"
           LOG_FILE="${TMPDIR%/}/sheng-build.log"
           echo "Using DEVELOPER_DIR=$DEVELOPER_DIR"
+          xcodebuild -version
           echo "Using clang: $(command -v clang) ($(clang --version | head -1))"
+          env | grep -E '^(CC|CXX|LD|SDKROOT|DEVELOPER_DIR)=' || true
           echo "Using python3: $(command -v python3) ($(python3 --version))"
           echo "Using workspace: $BUILD_WORKSPACE"
+          df -h /
           (
             while sleep 60; do
-              phase=$(grep '^== ' "$LOG_FILE" 2>/dev/null | tail -1 || true)
+              phase=$((grep '^== ' "$LOG_FILE" 2>/dev/null | tail -1) || true)
               echo "[heartbeat $(date -u +%H:%M:%S)] free_disk=$(df -h / | tail -1 | awk '{print $4}') phase=${phase:-starting}"
             done
           ) &
@@ -94,9 +100,13 @@ workflows:
           zstd -T0 -3 -c "$target/userdata/unixnu-root.img" \
             | age -r "$ARTIFACT_RECIPIENT" \
             | split -b 512m -a 3 - artifacts/unixnu-root.img.zst.age.part-
-          cd artifacts
-          shasum -a 256 *.age *.age.part-* > SHA256SUMS
-          ls -lh
+          (
+            cd artifacts
+            shasum -a 256 *.age *.age.part-* > SHA256SUMS
+            ls -lh
+          )
+          rm -rf "$BUILD_WORKSPACE"
+          df -h /
     artifacts:
       - artifacts/*.age
       - artifacts/*.age.part-*
